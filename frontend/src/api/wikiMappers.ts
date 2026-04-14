@@ -79,10 +79,10 @@ function mapCommentThread(dto: CommentDto, replies: CommentReply[]): CommentThre
     blockId: dto.blockId ?? null,
     selection: dto.selection ?? null,
     author: dto.createdBy || "Неизвестный автор",
-    body: dto.content || "Комментарий без текста",
+       body: dto.content || "Комментарий без текста",
     time: formatInstant(dto.createdAt),
-    status: dto.status === "resolved" ? "resolved" : "open",
-    resolved: dto.status === "resolved" || Boolean(dto.resolvedAt),
+    status: "open",
+    resolved: false,
     replies,
   };
 }

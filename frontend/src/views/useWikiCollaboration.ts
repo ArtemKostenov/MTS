@@ -24,14 +24,13 @@ interface WikiCollaborationResource {
   publishCursor: (cursor?: number) => void;
 }
 
-const currentCollaborator = getCurrentCollaborator();
-
 export function useWikiCollaboration({
   pageId,
   contentJson,
   enabled,
   onRemoteContent,
 }: UseWikiCollaborationOptions): WikiCollaborationResource {
+  const currentCollaborator = useMemo(() => getCurrentCollaborator(), []);
   const [socketStatus, setSocketStatus] = useState<CollaborationSocketStatus>("idle");
   const [remoteCollaborators, setRemoteCollaborators] = useState<Collaborator[]>([]);
   const socketRef = useRef<WebSocket | null>(null);
@@ -130,7 +129,7 @@ export function useWikiCollaboration({
       socket.close();
       socketRef.current = null;
     };
-  }, [enabled, pageId]);
+  }, [currentCollaborator, enabled, pageId]);
 
   useEffect(() => {
     const socket = socketRef.current;
@@ -159,7 +158,7 @@ export function useWikiCollaboration({
       socket.send(JSON.stringify(payload));
       lastSentContentRef.current = contentJson;
     }, 350);
-  }, [contentJson, enabled]);
+  }, [contentJson, currentCollaborator, enabled]);
 
   function publishCursor(cursor?: number) {
     const socket = socketRef.current;
@@ -212,7 +211,7 @@ export function useWikiCollaboration({
   }
 
   return {
-    collaborators: useMemo(() => [currentCollaborator, ...remoteCollaborators], [remoteCollaborators]),
+    collaborators: useMemo(() => [currentCollaborator, ...remoteCollaborators], [currentCollaborator, remoteCollaborators]),
     remoteCollaborators,
     socketStatus,
     publishCursor,

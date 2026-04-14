@@ -36,3 +36,9 @@ mws:
 logging:
   level:
     com.mws: DEBUG
+
+# Совместное редактирование: размер одного WS-кадра (полный JSON страницы). По умолчанию у Tomcat ~8 KB — мало.
+wiki:
+  collab:
+    max-websocket-text-buffer-bytes: 10485760
+    max-websocket-binary-buffer-bytes: 10485760

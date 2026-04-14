@@ -11,11 +11,19 @@ import java.util.UUID;
 
 @Repository
 public interface WikiPageRepository extends JpaRepository<WikiPage, UUID> {
+    boolean existsBySpaceIdAndTitleIgnoreCase(String spaceId, String title);
+
+    boolean existsBySpaceIdAndTitleIgnoreCaseAndIdNot(String spaceId, String title, UUID id);
+
     Optional<WikiPage> findBySlug(String slug);
     Optional<WikiPage> findFirstBySpaceIdAndSlugOrderByUpdatedAtDesc(String spaceId, String slug);
     Optional<WikiPage> findFirstBySpaceIdAndTitleIgnoreCaseOrderByUpdatedAtDesc(String spaceId, String title);
     List<WikiPage> findBySpaceIdAndSlugOrderByUpdatedAtDesc(String spaceId, String slug);
     List<WikiPage> findBySpaceId(String spaceId);
+
+    @Query("select distinct p.spaceId from WikiPage p")
+    List<String> findDistinctSpaceIds();
+
     @Query("""
         SELECT page
         FROM WikiPage page

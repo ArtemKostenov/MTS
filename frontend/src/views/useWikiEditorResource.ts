@@ -19,6 +19,7 @@ interface WikiEditorResource {
   reload: () => void;
   replacePage: (page: WikiPage) => void;
   replacePages: (pages: PageSummary[]) => void;
+  upsertPageSummary: (entry: PageSummary) => void;
 }
 
 const DEFAULT_PAGE_ID = (import.meta.env.VITE_DEFAULT_PAGE_ID as string | undefined)?.trim() || "";
@@ -151,5 +152,16 @@ export function useWikiEditorResource(pageId = DEFAULT_PAGE_ID): WikiEditorResou
     reload: () => setRequestVersion((value) => value + 1),
     replacePage: useCallback((nextPage: WikiPage) => setPage(nextPage), []),
     replacePages: useCallback((nextPages: PageSummary[]) => setPages(nextPages), []),
+    upsertPageSummary: useCallback((entry: PageSummary) => {
+      setPages((prev) => {
+        const index = prev.findIndex((item) => item.id === entry.id);
+        if (index >= 0) {
+          const next = [...prev];
+          next[index] = entry;
+          return next;
+        }
+        return [entry, ...prev];
+      });
+    }, []),
   };
 }

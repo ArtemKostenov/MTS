@@ -105,6 +105,8 @@ export function RichTextEditor({
   const onRefreshTableEmbedRef = useRef(onRefreshTableEmbed);
   const onUpdateTableCellRef = useRef(onUpdateTableCell);
   const editorRef = useRef<Editor | null>(null);
+  /** Совпадает с последним JSON, отданным редактором в onUpdate, или последним применённым из props — чтобы подтягивать внешние (WS) правки без ложного «уже совпадает» из-за порядка ключей в getJSON(). */
+  const lastSerializedFromEditorRef = useRef<string | null>(null);
 
   useEffect(() => {
     onContentChangeRef.current = onContentChange;
@@ -267,7 +269,9 @@ export function RichTextEditor({
         },
       },
       onUpdate: ({ editor: nextEditor }) => {
-        onContentChangeRef.current(JSON.stringify(nextEditor.getJSON()), nextEditor.getText({ blockSeparator: "\n\n" }));
+        const serialized = JSON.stringify(nextEditor.getJSON());
+        lastSerializedFromEditorRef.current = serialized;
+        onContentChangeRef.current(serialized, nextEditor.getText({ blockSeparator: "\n\n" }));
         onCursorChangeRef.current?.(nextEditor.state.selection.from);
       },
       onSelectionUpdate: ({ editor: nextEditor }) => {
@@ -365,21 +369,30 @@ export function RichTextEditor({
     onEditorReady?.(editor ?? null);
     return () => {
       editorRef.current = null;
+      lastSerializedFromEditorRef.current = null;
       onEditorReady?.(null);
     };
   }, [editor, onEditorReady]);
+
+  useEffect(() => {
+    if (editor) {
+      editor.setEditable(editable);
+    }
+  }, [editor, editable]);
 
   useEffect(() => {
     if (!editor) {
       return;
     }
 
-    editor.setEditable(editable);
-    const nextContent = parseEditorContent(contentJson);
-    if (JSON.stringify(editor.getJSON()) !== JSON.stringify(nextContent)) {
-      editor.commands.setContent(nextContent, { emitUpdate: false });
+    const normalizedProp = contentJson ?? "";
+    if (normalizedProp === lastSerializedFromEditorRef.current) {
+      return;
     }
-  }, [contentJson, editable, editor]);
+
+    lastSerializedFromEditorRef.current = normalizedProp;
+    editor.commands.setContent(parseEditorContent(contentJson), { emitUpdate: false });
+  }, [contentJson, editor]);
 
   useEffect(() => {
     if (!editor || !containerRef.current) {

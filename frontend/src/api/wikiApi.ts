@@ -15,7 +15,6 @@ import type {
   TableRowsResponseDto,
   TableSearchResponseDto,
   TableViewDto,
-  UpdateCommentRequestDto,
   UpdatePageRequestDto,
   WikiPageDto,
 } from "@/api/wikiContracts";
@@ -46,7 +45,6 @@ export interface WikiRepository {
   deleteDraft(pageId: string, draftId: string, signal?: AbortSignal): Promise<void>;
   createComment(pageId: string, payload: CreateCommentRequestDto, signal?: AbortSignal): Promise<CommentThread>;
   createReply(threadId: string, payload: CreateReplyRequestDto, signal?: AbortSignal): Promise<CommentThread>;
-  updateCommentStatus(threadId: string, payload: UpdateCommentRequestDto, signal?: AbortSignal): Promise<CommentThread>;
   getRevisions(pageId: string, signal?: AbortSignal): Promise<Revision[]>;
   getRevision(pageId: string, revisionId: string, signal?: AbortSignal): Promise<WikiPage>;
   restoreRevision(pageId: string, revisionId: string, signal?: AbortSignal): Promise<WikiPage>;
@@ -136,11 +134,6 @@ class HttpWikiRepository implements WikiRepository {
     const response = await this.client.post<CommentDto>(`/wiki/comments/${threadId}/replies`, payload, signal, {
       "X-User-Id": this.options.userId,
     });
-    return mapCommentDtos([response])[0];
-  }
-
-  async updateCommentStatus(threadId: string, payload: UpdateCommentRequestDto, signal?: AbortSignal) {
-    const response = await this.client.patch<CommentDto>(`/wiki/comments/${threadId}`, payload, signal);
     return mapCommentDtos([response])[0];
   }
 

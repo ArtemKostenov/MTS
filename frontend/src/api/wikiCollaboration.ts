@@ -34,6 +34,21 @@ const currentUserName = (import.meta.env.VITE_WIKI_USER_NAME as string | undefin
 
 const collaboratorPalette = ["#7C5CFF", "#14B8A6", "#F97316", "#EC4899", "#0EA5E9", "#22C55E"];
 
+const COLLAB_TAB_SESSION_KEY = "wikilive:collabTabId";
+
+/** Уникален для каждой вкладки (sessionStorage), чтобы несколько вкладок с одним VITE_WIKI_USER_ID не отбрасывали чужие правки как «свои». */
+function getOrCreateTabSessionId(): string {
+  if (typeof window === "undefined") {
+    return "server";
+  }
+  let id = sessionStorage.getItem(COLLAB_TAB_SESSION_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    sessionStorage.setItem(COLLAB_TAB_SESSION_KEY, id);
+  }
+  return id;
+}
+
 function toWsBaseUrl() {
   const source = collaborationBaseUrl || apiBaseUrl;
 
@@ -76,5 +91,6 @@ export function createCollaborator(userId: string, userName: string, color?: str
 }
 
 export function getCurrentCollaborator() {
-  return createCollaborator(currentUserId, currentUserName);
+  const tabId = getOrCreateTabSessionId();
+  return createCollaborator(`${currentUserId}:${tabId}`, currentUserName);
 }

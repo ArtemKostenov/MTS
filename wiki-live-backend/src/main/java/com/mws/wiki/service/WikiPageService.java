@@ -24,7 +24,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -44,10 +48,14 @@ public class WikiPageService {
 
     @Transactional
     public WikiPage createPage(CreatePageRequest request, String userId) {
-        String slug = SlugGenerator.toSlug(request.getTitle());
+        String baseTitle = request.getTitle() == null || request.getTitle().isBlank()
+                ? "Новая страница"
+                : request.getTitle().trim();
+        String title = uniquifyTitleInSpace(request.getSpaceId(), baseTitle, null);
+        String slug = uniquifySlug(SlugGenerator.toSlug(title), null);
         WikiPage page = WikiPage.builder()
                 .spaceId(request.getSpaceId())
-                .title(request.getTitle())
+                .title(title)
                 .slug(slug)
                 .contentJson(request.getContentJson())
                 .contentText(extractText(request.getContentJson()))
@@ -73,8 +81,9 @@ public class WikiPageService {
         WikiPage page = getPageById(id);
 
         if (title != null && !title.isBlank() && !title.equals(page.getTitle())) {
-            page.setTitle(title);
-            page.setSlug(SlugGenerator.toSlug(title));
+            String uniqueTitle = uniquifyTitleInSpace(page.getSpaceId(), title.trim(), id);
+            page.setTitle(uniqueTitle);
+            page.setSlug(uniquifySlug(SlugGenerator.toSlug(uniqueTitle), id));
         }
 
         if (contentJson != null) {
@@ -147,6 +156,50 @@ public class WikiPageService {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * Renames pages that share the same title in a space (case-insensitive).
+     * Keeps the earliest-created page unchanged; others get " (1)", " (2)", …
+     *
+     * @return number of pages whose title was changed
+     */
+    @Transactional
+    public int repairDuplicatePageTitles() {
+        List<String> spaceIds = wikiPageRepository.findDistinctSpaceIds();
+        int totalRenamed = 0;
+        for (String spaceId : spaceIds) {
+            totalRenamed += repairDuplicateTitlesInSpace(spaceId);
+        }
+        return totalRenamed;
+    }
+
+    private int repairDuplicateTitlesInSpace(String spaceId) {
+        List<WikiPage> all = wikiPageRepository.findBySpaceId(spaceId);
+        Map<String, List<WikiPage>> groups = all.stream()
+                .collect(Collectors.groupingBy(page -> page.getTitle().toLowerCase(Locale.ROOT)));
+        int renamed = 0;
+        for (List<WikiPage> group : groups.values()) {
+            if (group.size() <= 1) {
+                continue;
+            }
+            group.sort(Comparator
+                    .comparing(WikiPage::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(WikiPage::getId));
+            WikiPage keeper = group.get(0);
+            String baseTitle = keeper.getTitle();
+            for (int i = 1; i < group.size(); i++) {
+                WikiPage duplicate = group.get(i);
+                String newTitle = uniquifyTitleInSpace(spaceId, baseTitle, duplicate.getId());
+                if (!newTitle.equals(duplicate.getTitle())) {
+                    duplicate.setTitle(newTitle);
+                    duplicate.setSlug(uniquifySlug(SlugGenerator.toSlug(newTitle), duplicate.getId()));
+                    wikiPageRepository.save(duplicate);
+                    renamed++;
+                }
+            }
+        }
+        return renamed;
+    }
+
     public PageGraphDto getPageGraph(UUID pageId) {
         WikiPage currentPage = getPageById(pageId);
         List<WikiPage> spacePages = wikiPageRepository.findBySpaceId(currentPage.getSpaceId());
@@ -174,6 +227,43 @@ public class WikiPageService {
                 .nodes(nodes)
                 .edges(edges)
                 .build();
+    }
+
+    private String uniquifyTitleInSpace(String spaceId, String baseTitle, UUID excludePageId) {
+        String candidate = baseTitle;
+        int suffix = 1;
+        while (true) {
+            boolean taken = excludePageId == null
+                    ? wikiPageRepository.existsBySpaceIdAndTitleIgnoreCase(spaceId, candidate)
+                    : wikiPageRepository.existsBySpaceIdAndTitleIgnoreCaseAndIdNot(spaceId, candidate, excludePageId);
+            if (!taken) {
+                return candidate;
+            }
+            candidate = baseTitle + " (" + suffix + ")";
+            suffix++;
+        }
+    }
+
+    private boolean isSlugOwnedByOther(String slug, UUID excludePageId) {
+        Optional<WikiPage> existing = wikiPageRepository.findBySlug(slug);
+        if (existing.isEmpty()) {
+            return false;
+        }
+        if (excludePageId != null && existing.get().getId().equals(excludePageId)) {
+            return false;
+        }
+        return true;
+    }
+
+    private String uniquifySlug(String slugBase, UUID excludePageId) {
+        String base = slugBase == null || slugBase.isBlank() ? "page" : slugBase;
+        String candidate = base;
+        int suffix = 1;
+        while (isSlugOwnedByOther(candidate, excludePageId)) {
+            candidate = base + "-" + suffix;
+            suffix++;
+        }
+        return candidate;
     }
 
     private String extractText(String json) {

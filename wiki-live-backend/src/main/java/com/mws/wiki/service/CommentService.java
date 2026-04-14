@@ -9,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -55,17 +54,6 @@ public class CommentService {
                 .parentId(parentThreadId)
                 .build();
         return toDto(commentRepository.save(reply));
-    }
-
-    @Transactional
-    public CommentDto updateStatus(UUID threadId, String status) {
-        CommentThread comment = commentRepository.findById(threadId)
-                .orElseThrow(() -> new RuntimeException("Comment not found"));
-        comment.setStatus(status);
-        if ("resolved".equals(status)) {
-            comment.setResolvedAt(Instant.now());
-        }
-        return toDto(commentRepository.save(comment));
     }
 
     private CommentDto toDto(CommentThread entity) {

@@ -92,13 +92,26 @@ function formatDateTime(value?: string | null) {
   }).format(parsed);
 }
 
+function uniquifyPageTitleForSpace(desiredTitle: string, existingPages: PageSummary[]): string {
+  const base = desiredTitle.trim() || "Новая страница";
+  let candidate = base;
+  let suffix = 1;
+  const lowered = (value: string) => value.toLowerCase();
+  while (existingPages.some((item) => lowered(item.title) === lowered(candidate))) {
+    candidate = `${base} (${suffix})`;
+    suffix += 1;
+  }
+  return candidate;
+}
+
 const defaultTableViewId = (import.meta.env.VITE_TABLES_DEFAULT_VIEW_ID as string | undefined)?.trim() || "";
 
 export function WikiEditorView({ mode }: { mode: EditorMode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { pageId } = useParams();
-  const { page, pages, tables, status, commentsStatus, backlinksStatus, historyStatus, errorMessage, reload, replacePage } = useWikiEditorResource(pageId);
+  const { page, pages, tables, status, commentsStatus, backlinksStatus, historyStatus, errorMessage, reload, replacePage, upsertPageSummary } =
+    useWikiEditorResource(pageId);
   const [activeTab, setActiveTab] = useState<SidebarTab>("comments");
   const [tableModalOpen, setTableModalOpen] = useState(false);
   const [selectedTable, setSelectedTable] = useState("");
@@ -204,6 +217,7 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
       setPageImages(parsedContent.images);
       setSaveStatus("saved");
       setMutationError(null);
+      setHasPendingUserChanges(false);
 
       replacePage({
         ...pageRef.current,
@@ -221,7 +235,7 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
   const { collaborators, remoteCollaborators, socketStatus, publishCursor } = useWikiCollaboration({
     pageId: page.id !== "draft-page" ? page.id : undefined,
     contentJson: editorDocumentJson,
-    enabled: false,
+    enabled: status === "ready" && page.id !== "draft-page",
     onRemoteContent: handleRemoteContent,
   });
 
@@ -701,7 +715,7 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
       try {
         const currentPage = pageRef.current;
         const nextTitle = draftTitle.trim() || currentPage.title;
-        const savedPage = await wikiRepository.updatePage(currentPage.id, {
+               const savedPage = await wikiRepository.updatePage(currentPage.id, {
           title: nextTitle,
           contentJson: editorDocumentJson,
           contentText: editorText,
@@ -709,7 +723,15 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
         });
         const nextLinks = await refreshPageLinks(currentPage.id);
         lastSavedTextRef.current = editorText;
-        lastSavedTitleRef.current = nextTitle;
+        const resolvedTitle = savedPage.title;
+        lastSavedTitleRef.current = resolvedTitle;
+        setDraftTitle(resolvedTitle);
+        upsertPageSummary({
+          id: savedPage.id,
+          title: savedPage.title,
+          slug: savedPage.slug,
+          updatedAt: savedPage.updatedAt ?? null,
+        });
         // Compare against local editor JSON to avoid save loops when backend
         // returns semantically same but differently serialized content.
         lastSavedContentJsonRef.current = editorDocumentJson;
@@ -741,7 +763,7 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
         window.clearTimeout(saveTimerRef.current);
       }
     };
-  }, [draftTitle, editorDocumentJson, editorText, handleRemoteConflict, hasPendingUserChanges, mode, refreshPageLinks, replacePage, status]);
+  }, [draftTitle, editorDocumentJson, editorText, handleRemoteConflict, hasPendingUserChanges, mode, refreshPageLinks, replacePage, status, upsertPageSummary]);
 
   const sourcePage = previewRevisionPage ?? page;
 
@@ -836,18 +858,26 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
     try {
       setIsCreatingPage(true);
       setMutationError(null);
-        const createdPage = await wikiRepository.createPage({
-          spaceId: page.spaceId || "demo-space",
-          title: draftTitle.trim() || "Новая страница",
-          contentJson: editorDocumentJson,
-        });
+      const titleToCreate = uniquifyPageTitleForSpace(draftTitle, pages);
+      const createdPage = await wikiRepository.createPage({
+        spaceId: page.spaceId || "demo-space",
+        title: titleToCreate,
+        contentJson: editorDocumentJson,
+      });
 
-        replacePage(createdPage);
-        lastSavedTextRef.current = normalizeEditorText(createdPage.body);
-        lastSavedTitleRef.current = createdPage.title;
-        lastSavedContentJsonRef.current = createdPage.contentJson;
+      replacePage(createdPage);
+      upsertPageSummary({
+        id: createdPage.id,
+        title: createdPage.title,
+        slug: createdPage.slug,
+        updatedAt: createdPage.updatedAt ?? null,
+      });
+      setDraftTitle(createdPage.title);
+      lastSavedTextRef.current = normalizeEditorText(createdPage.body);
+      lastSavedTitleRef.current = createdPage.title;
+      lastSavedContentJsonRef.current = createdPage.contentJson;
       setSaveStatus("saved");
-      pushToast("Страница создана", "Новая страница готова к редактированию.", "success");
+      pushToast("Страница создана", `«${createdPage.title}» готова к редактированию.`, "success");
       navigate(`/editor/${createdPage.id}`);
     } catch (error) {
       setMutationError(error instanceof Error ? error.message : "Не удалось создать страницу.");
@@ -860,13 +890,25 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
     try {
       setIsCreatingPage(true);
       setMutationError(null);
+      const titleToCreate = uniquifyPageTitleForSpace("Новая страница", pages);
       const createdPage = await wikiRepository.createPage({
         spaceId: page.spaceId || "demo-space",
-        title: "Новая страница",
+        title: titleToCreate,
         contentJson: "",
       });
 
-      pushToast("Создана новая страница", "Переходим в новый документ.", "success");
+      replacePage(createdPage);
+      upsertPageSummary({
+        id: createdPage.id,
+        title: createdPage.title,
+        slug: createdPage.slug,
+        updatedAt: createdPage.updatedAt ?? null,
+      });
+      setDraftTitle(createdPage.title);
+      lastSavedTextRef.current = normalizeEditorText(createdPage.body);
+      lastSavedTitleRef.current = createdPage.title;
+      lastSavedContentJsonRef.current = createdPage.contentJson;
+      pushToast("Создана новая страница", `Открываем «${createdPage.title}».`, "success");
       navigate(`/editor/${createdPage.id}`);
     } catch (error) {
       setMutationError(error instanceof Error ? error.message : "Не удалось создать новую страницу.");
@@ -892,7 +934,14 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
       });
       const nextLinks = await refreshPageLinks(page.id);
       lastSavedTextRef.current = editorText;
-      lastSavedTitleRef.current = draftTitle.trim() || page.title;
+      lastSavedTitleRef.current = savedPage.title;
+      setDraftTitle(savedPage.title);
+      upsertPageSummary({
+        id: savedPage.id,
+        title: savedPage.title,
+        slug: savedPage.slug,
+        updatedAt: savedPage.updatedAt ?? null,
+      });
       lastSavedContentJsonRef.current = savedPage.contentJson;
       replacePage({
         ...savedPage,
@@ -1079,22 +1128,6 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
       setMutationError(error instanceof Error ? error.message : "Не удалось отправить ответ в тред.");
     } finally {
       setReplyingThreadId(null);
-    }
-  }
-
-  async function handleToggleCommentStatus(commentId: string, statusValue: "open" | "resolved") {
-    try {
-      setMutationError(null);
-      await wikiRepository.updateCommentStatus(commentId, { status: statusValue });
-      const comments = await wikiRepository.getComments(page.id);
-      replacePage({
-        ...page,
-        comments,
-      });
-      setCommentHistoryItems(comments);
-      pushToast(statusValue === "resolved" ? "Комментарий завершен" : "Комментарий переоткрыт", undefined, "success");
-    } catch (error) {
-      setMutationError(error instanceof Error ? error.message : "Не удалось обновить статус комментария.");
     }
   }
 
@@ -1745,7 +1778,6 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
           isCreatingComment={isCreatingComment}
           onCreateReply={handleCreateReply}
           replyingThreadId={replyingThreadId}
-          onToggleCommentStatus={handleToggleCommentStatus}
           onPreviewRevision={handlePreviewRevision}
           onRestoreRevision={handleRestoreRevision}
           onOpenBacklink={handleOpenBacklink}

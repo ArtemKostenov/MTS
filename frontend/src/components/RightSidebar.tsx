@@ -1,5 +1,5 @@
 import { History, Link2, LoaderCircle, MessageSquareText } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { EmptyStateCard } from "@/components/EmptyStateCard";
 import { Button } from "@/components/primitives/Button";
 import { Card } from "@/components/primitives/Card";
@@ -29,7 +29,6 @@ export function RightSidebar({
   isCreatingComment = false,
   onCreateReply,
   replyingThreadId,
-  onToggleCommentStatus,
   onPreviewRevision,
   onRestoreRevision,
   onOpenBacklink,
@@ -54,7 +53,6 @@ export function RightSidebar({
   isCreatingComment?: boolean;
   onCreateReply?: (commentId: string, content: string) => void;
   replyingThreadId?: string | null;
-  onToggleCommentStatus?: (commentId: string, status: "open" | "resolved") => void;
   onPreviewRevision?: (revisionId: string) => void;
   onRestoreRevision?: (revisionId: string) => void;
   onOpenBacklink?: (backlinkId: string) => void;
@@ -133,7 +131,6 @@ export function RightSidebar({
               }));
               setOpenReplyId(null);
             }}
-            onToggleCommentStatus={onToggleCommentStatus}
           />
         )}
         {activeTab === "backlinks" && (
@@ -171,7 +168,6 @@ function CommentsPanel({
   onReplyDraftChange,
   onOpenReply,
   onCreateReply,
-  onToggleCommentStatus,
 }: {
   comments: CommentThread[];
   state: PanelState;
@@ -185,7 +181,6 @@ function CommentsPanel({
   onReplyDraftChange: (commentId: string, value: string) => void;
   onOpenReply: (commentId: string) => void;
   onCreateReply: (commentId: string) => void;
-  onToggleCommentStatus?: (commentId: string, status: "open" | "resolved") => void;
 }) {
   if (state === "loading") {
     return [...Array(3)].map((_, index) => (
@@ -262,19 +257,9 @@ function CommentsPanel({
             )}
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              {comment.resolved && <div className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">Завершено</div>}
               <Button size="sm" variant="secondary" onClick={() => onOpenReply(comment.id)}>
                 {openReplyId === comment.id ? "Скрыть ответ" : "Ответить"}
               </Button>
-              {onToggleCommentStatus && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => onToggleCommentStatus(comment.id, comment.resolved ? "open" : "resolved")}
-                >
-                  {comment.resolved ? "Переоткрыть" : "Решено"}
-                </Button>
-              )}
             </div>
           </Card>
         ))
@@ -296,6 +281,33 @@ function BacklinksPanel({
   onOpenBacklink?: (backlinkId: string) => void;
   onOpenGraphPage?: (pageId: string) => void;
 }) {
+  const graphNodes = graph.nodes ?? [];
+  const graphEdges = graph.edges ?? [];
+  const outgoingLinks = useMemo(() => {
+    const current = graphNodes.find((node) => node.current);
+    if (!current) {
+      return [];
+    }
+    const titleById = new Map(graphNodes.map((node) => [node.id, node.title]));
+    const seen = new Set<string>();
+    const links: Array<{ targetId: string; title: string; anchorText?: string }> = [];
+    for (const edge of graphEdges) {
+      if (edge.sourceId !== current.id) {
+        continue;
+      }
+      if (seen.has(edge.targetId)) {
+        continue;
+      }
+      seen.add(edge.targetId);
+      links.push({
+        targetId: edge.targetId,
+        title: titleById.get(edge.targetId) ?? "Страница",
+        anchorText: edge.anchorText,
+      });
+    }
+    return links;
+  }, [graphEdges, graphNodes]);
+
   if (state === "loading") {
     return [...Array(3)].map((_, index) => (
       <Card key={index} className="p-4">
@@ -312,8 +324,6 @@ function BacklinksPanel({
     return <EmptyStateCard title="Связи не загрузились" description="Не удалось получить обратные ссылки. Повторите попытку после восстановления соединения." />;
   }
 
-  const graphNodes = graph.nodes ?? [];
-  const graphEdges = graph.edges ?? [];
   const visibleNodes = graphNodes.slice(0, 12);
   const currentNode = visibleNodes.find((node) => node.current) ?? visibleNodes[0];
   const centerIndex = currentNode ? visibleNodes.findIndex((node) => node.id === currentNode.id) : -1;
@@ -337,6 +347,31 @@ function BacklinksPanel({
 
   return (
     <>
+      <Card className="p-4">
+        <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Из этой страницы</div>
+        <div className="mt-1 text-sm font-semibold text-ink">Куда ведут ссылки из текста</div>
+        {outgoingLinks.length === 0 ? (
+          <p className="mt-3 text-sm leading-6 text-slate-500">
+            Пока нет зафиксированных исходящих связей. Добавьте упоминание другой страницы в редакторе — после сохранения она появится здесь и в графе.
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {outgoingLinks.map((link) => (
+              <li key={link.targetId}>
+                <button
+                  type="button"
+                  onClick={() => onOpenGraphPage?.(link.targetId)}
+                  className="w-full rounded-xl bg-slate-50 px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-100"
+                >
+                  <span className="font-medium text-ink">{link.title}</span>
+                  {link.anchorText ? <span className="mt-1 block text-xs text-slate-400">Как в тексте: «{link.anchorText}»</span> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
       {layoutNodes.length > 0 ? (
         <Card className="p-4">
           <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Граф связей</div>
@@ -378,19 +413,28 @@ function BacklinksPanel({
         </Card>
       ) : null}
 
-      {backlinks.length === 0 ? (
-        <EmptyStateCard title="Нет обратных ссылок" description="Свяжите эту страницу с другими документами, чтобы построить knowledge-граф." />
-      ) : (
-        backlinks.map((backlink) => (
-          <Card key={backlink.id} className="p-4">
-            <button type="button" onClick={() => onOpenBacklink?.(backlink.id)} className="w-full text-left">
-              <div className="text-sm font-semibold text-ink">{backlink.title}</div>
-              <p className="mt-2 text-sm leading-6 text-slate-500">{backlink.snippet}</p>
-              <div className="mt-3 text-xs text-slate-400">{backlink.time}</div>
-            </button>
-          </Card>
-        ))
-      )}
+      <Card className="p-4">
+        <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">На эту страницу</div>
+        <div className="mt-1 text-sm font-semibold text-ink">Обратные ссылки (backlinks)</div>
+        <div className="mt-3 space-y-3">
+          {backlinks.length === 0 ? (
+            <EmptyStateCard
+              title="Пока нет обратных ссылок"
+              description="Это нормально, если ни одна другая страница ещё не ссылается сюда. Откройте другой документ и вставьте упоминание этой страницы (через «/» или [[Название]]) — после сохранения она появится в этом списке."
+            />
+          ) : (
+            backlinks.map((backlink) => (
+              <Card key={backlink.id} className="p-4">
+                <button type="button" onClick={() => onOpenBacklink?.(backlink.id)} className="w-full text-left">
+                  <div className="text-sm font-semibold text-ink">{backlink.title}</div>
+                  <p className="mt-2 text-sm leading-6 text-slate-500">{backlink.snippet}</p>
+                  <div className="mt-3 text-xs text-slate-400">{backlink.time}</div>
+                </button>
+              </Card>
+            ))
+          )}
+        </div>
+      </Card>
     </>
   );
 }

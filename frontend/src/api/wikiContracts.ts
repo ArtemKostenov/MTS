@@ -45,10 +45,6 @@ export interface CreateReplyRequestDto {
   content: string;
 }
 
-export interface UpdateCommentRequestDto {
-  status: "open" | "resolved";
-}
-
 export interface RevisionDto {
   id: string;
   version: number;

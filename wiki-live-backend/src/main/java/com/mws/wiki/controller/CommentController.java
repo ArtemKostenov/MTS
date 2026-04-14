@@ -37,13 +37,6 @@ public class CommentController {
         return ResponseEntity.ok(commentService.createReply(threadId, request, userId));
     }
 
-    @PatchMapping("/comments/{threadId}")
-    public ResponseEntity<CommentDto> updateThreadStatus(
-            @PathVariable UUID threadId,
-            @RequestBody UpdateCommentRequest request) {
-        return ResponseEntity.ok(commentService.updateStatus(threadId, request.getStatus()));
-    }
-
     @GetMapping("/pages/{pageId}/comment-history")
     public ResponseEntity<List<CommentDto>> getCommentHistory(@PathVariable UUID pageId) {
         return ResponseEntity.ok(commentService.getCommentsByPage(pageId));
