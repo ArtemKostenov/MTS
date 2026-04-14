@@ -29,7 +29,7 @@ export function ScenarioIndexView() {
 
             <div className="mt-12 flex items-center justify-center">
               <Link to={primaryHref}>
-                <Button className="min-w-[280px] justify-center rounded-[22px] bg-accent px-8 py-5 text-lg font-semibold text-white shadow-[0_20px_50px_rgba(124,92,255,0.28)] transition hover:bg-[#6a4df5]">
+                <Button variant="secondary" size="lg" className="min-w-[280px] justify-center rounded-[22px] px-8 py-5 text-base font-semibold sm:text-lg">
                   Начать сейчас
                 </Button>
               </Link>

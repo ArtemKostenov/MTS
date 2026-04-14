@@ -31,7 +31,7 @@ mws:
   gpt:
     api:
       url: https://gpt.mws.ru/api
-      key: sk-ewgiaPC3A6pPDYHwR8siVA
+      key: ""
 
 logging:
   level:

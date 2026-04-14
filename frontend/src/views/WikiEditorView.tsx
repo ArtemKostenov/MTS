@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Editor as TiptapEditor } from "@tiptap/react";
 import {
@@ -9,7 +9,6 @@ import {
   Plus,
   Save,
   Search,
-  Share2,
   Sparkles,
   Trash2,
   WifiOff,
@@ -1548,11 +1547,8 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-4 lg:justify-end">
+          <div className="flex items-center justify-end gap-4">
             <CollaboratorStack collaborators={derivedPage.collaborators} />
-            <Button className="px-4 py-3 sm:px-5" iconLeft={<Share2 className="h-4 w-4" />}>
-              Поделиться
-            </Button>
           </div>
         </div>
 
@@ -1684,7 +1680,9 @@ export function WikiEditorView({ mode }: { mode: EditorMode }) {
                     </p>
                   </div>
                   <div className="mt-6 flex flex-wrap gap-3">
-                    <Button onClick={handleStartWriting}>Начать писать</Button>
+                    <Button variant="secondary" onClick={handleStartWriting}>
+                      Начать писать
+                    </Button>
                     <Button variant="secondary" onClick={() => setTableModalOpen(true)}>
                       Вставить таблицу
                     </Button>

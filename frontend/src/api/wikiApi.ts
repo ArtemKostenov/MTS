@@ -232,11 +232,19 @@ class HttpWikiRepository implements WikiRepository {
             type: "text",
           }));
 
+    const status: EmbeddedTable["status"] = rawResponse.deleted
+      ? "deleted"
+      : rawResponse.accessDenied
+        ? "no-access"
+        : rawResponse.empty || rows.length === 0
+          ? "empty"
+          : "synced";
+
     return {
       id: rawResponse.tableId || rawResponse.dstId || tableId,
       title,
       badge: "MWS Tables",
-      status: rawResponse.deleted ? "deleted" : rawResponse.accessDenied ? "no-access" : rawResponse.empty || rows.length === 0 ? "empty" : "synced",
+      status,
       viewId: rawResponse.viewId ?? null,
       viewName: rawResponse.viewName ?? null,
       columns,

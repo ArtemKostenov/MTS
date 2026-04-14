@@ -1,0 +1,4 @@
+.env
+frontend/.env
+frontend/.env.local
+wiki-live-backend/.env
