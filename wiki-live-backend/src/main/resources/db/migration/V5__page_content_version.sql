@@ -1,0 +1,1 @@
+ALTER TABLE wiki_page ADD COLUMN IF NOT EXISTS content_version INT NOT NULL DEFAULT 0;
