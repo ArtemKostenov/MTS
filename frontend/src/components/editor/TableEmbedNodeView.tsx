@@ -1,6 +1,7 @@
 import type { NodeViewProps } from "@tiptap/react";
 import { NodeViewWrapper } from "@tiptap/react";
 import { RefreshCcw, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 function getVisibleColumns(columns: Array<{ id?: string; name?: string }> = [], rows: Array<{ cells?: Record<string, string> }> = []) {
   if (columns.length > 0) {
@@ -32,6 +33,88 @@ export function TableEmbedNodeView({ node, editor, deleteNode, extension }: Node
   const onUpdateCell = extension.options.onUpdateCell as
     | ((embedId: string, tableId: string, recordId: string, columnName: string, value: string, title: string, viewId?: string | null) => void)
     | undefined;
+
+  const [editingCell, setEditingCell] = useState<{ rowId: string; columnName: string } | null>(null);
+  const [draftValue, setDraftValue] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+
+  function getCellValue(rowId: string, columnName: string) {
+    const row = rowsRef.current.find((item) => item.id === rowId);
+    return row?.cells?.[columnName] ?? "";
+  }
+
+  useEffect(() => {
+    if (!editingCell) {
+      return;
+    }
+    const currentValue = getCellValue(editingCell.rowId, editingCell.columnName);
+    setDraftValue(currentValue);
+    queueMicrotask(() => textareaRef.current?.focus());
+  }, [editingCell]);
+
+  useEffect(() => {
+    if (!editingCell) {
+      return;
+    }
+    const el = textareaRef.current;
+    if (!el) {
+      return;
+    }
+    el.style.height = "0px";
+    el.style.height = `${Math.max(32, el.scrollHeight)}px`;
+  }, [draftValue, editingCell]);
+
+  function closeEditor() {
+    setEditingCell(null);
+    setDraftValue("");
+  }
+
+  function saveEditor() {
+    if (!editingCell || !attrs.embedId || !attrs.id || !attrs.title) {
+      closeEditor();
+      return;
+    }
+    const currentValue = getCellValue(editingCell.rowId, editingCell.columnName);
+    const nextValue = draftValue;
+    closeEditor();
+    if (nextValue === currentValue) {
+      return;
+    }
+
+    // Optimistic update: update node attrs immediately to avoid flicker.
+    const nextRows = rowsRef.current.map((row) => {
+      if (row.id !== editingCell.rowId) {
+        return row;
+      }
+      return {
+        ...row,
+        cells: {
+          ...(row.cells ?? {}),
+          [editingCell.columnName]: nextValue,
+        },
+      };
+    });
+    editor.commands.command(({ tr }) => {
+      const { from } = editor.state.selection;
+      let updated = false;
+      tr.doc.nodesBetween(from, from, (n, pos) => {
+        if (updated) {
+          return false;
+        }
+        if (n.type === node.type && (n.attrs as { embedId?: string }).embedId === attrs.embedId) {
+          tr.setNodeMarkup(pos, undefined, { ...(n.attrs as Record<string, unknown>), rows: nextRows });
+          updated = true;
+          return false;
+        }
+        return true;
+      });
+      return updated;
+    });
+
+    onUpdateCell?.(attrs.embedId, attrs.id, editingCell.rowId, editingCell.columnName, nextValue, attrs.title, attrs.viewId);
+  }
 
   return (
     <NodeViewWrapper className="my-6">
@@ -79,20 +162,36 @@ export function TableEmbedNodeView({ node, editor, deleteNode, extension }: Node
             <div key={row.id} className="grid min-w-[520px] border-t border-line text-sm" style={{ gridTemplateColumns: `repeat(${visibleColumns.length}, minmax(140px, 1fr))` }}>
               {visibleColumns.map((column) => (
                 <div key={`${row.id}-${column}`} className="px-4 py-3 text-slate-700">
-                  {isEditable ? (
+                  {isEditable && editingCell?.rowId === row.id && editingCell?.columnName === column ? (
+                    <textarea
+                      ref={textareaRef}
+                      value={draftValue}
+                      onChange={(event) => setDraftValue(event.target.value)}
+                      onBlur={() => saveEditor()}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          closeEditor();
+                        }
+                        if (event.key === "Enter") {
+                          if (event.shiftKey) {
+                            return;
+                          }
+                          event.preventDefault();
+                          saveEditor();
+                        }
+                      }}
+                      className="w-full resize-none whitespace-pre-wrap break-words rounded-xl border border-accent/30 bg-white px-2 py-1 text-sm leading-5 outline-none focus:border-accent"
+                    />
+                  ) : isEditable ? (
                     <button
                       type="button"
-                      className="w-full text-left outline-none hover:text-accent"
+                      className="w-full text-left whitespace-pre-wrap break-words outline-none transition hover:text-accent"
                       onDoubleClick={() => {
-                        const currentValue = row.cells?.[column] || "";
-                        const nextValue = window.prompt(`Изменить значение (${column})`, currentValue);
-                        if (nextValue === null || nextValue === currentValue) {
+                        if (!row.id) {
                           return;
                         }
-                        if (!attrs.embedId || !attrs.id || !attrs.title) {
-                          return;
-                        }
-                        onUpdateCell?.(attrs.embedId, attrs.id, row.id, column, nextValue, attrs.title, attrs.viewId);
+                        setEditingCell({ rowId: row.id, columnName: column });
                       }}
                     >
                       {row.cells?.[column] || "—"}
